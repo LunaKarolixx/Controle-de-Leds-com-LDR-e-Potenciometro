@@ -32,7 +32,7 @@ int analogReadAvg(int pin) {
   for (int i = 0; i < SAMPLES; i++) { acc += analogRead(pin); delayMicroseconds(200); }
   return (int)(acc / SAMPLES);
 }
-float norm01(int raw) {  // 0.0... 0.1
+float norm01(int raw) {  // 0.0... 1.0
   float n = (float)raw / (float)ADC_MAX;
   if (n < 0) n = 0; if (n > 1) n = 1;
   return n;
@@ -72,16 +72,22 @@ void loop() {
                              : analogReadAvg(PIN_LDR);
   float n = norm01(raw);  // converte para valor normalizado 0...1
 
-  // ---- LED1 ----
-  int duty8 = (int)round(n * 255.0f); 
+  // ---- LED1 (PWM 0..255) ----
+  // mapeia raw(0..ADC_MAX) -> duty8(0..255) com arredondamento inteiro
+  int duty8 = (int)(( (long)raw * 255 + (ADC_MAX/2) ) / ADC_MAX);
+  duty8 = constrain(duty8, 0, 255);
   analogWrite(PIN_LED1, duty8);
 
-  // ---- LED2: período 100..1000 ms (maior n -> mais lento) ----
-  uint16_t periodMs = BLINK_MIN_MS + (uint16_t)((1.0f - n) * (BLINK_MAX_MS - BLINK_MIN_MS));
+  // ---- LED2: período mapeado diretamente de raw (raw baixo -> lento, raw alto -> rápido) ----
+  // usamos unsigned long para segurança com millis()
+  unsigned long periodMs = (unsigned long) map(raw, 0, ADC_MAX, BLINK_MAX_MS, BLINK_MIN_MS);
+  if (periodMs < BLINK_MIN_MS) periodMs = BLINK_MIN_MS;
+  if (periodMs > BLINK_MAX_MS) periodMs = BLINK_MAX_MS;
+
   unsigned long now = millis();
   if (now >= nextToggleMs) {
     led2State = !led2State;
-    digitalWrite(PIN_LED2, led2State);
+    digitalWrite(PIN_LED2, led2State ? HIGH : LOW);
     nextToggleMs = now + periodMs / 2; 
   }
 
@@ -89,7 +95,7 @@ void loop() {
   static unsigned long lastPrint = 0;
   if (now - lastPrint > 250) {
     lastPrint = now;
-    Serial.printf("%s RAW=%4d n=%.3f PWM8=%3d Blink=%4u ms\n",
+    Serial.printf("%s RAW=%4d n=%.3f PWM8=%3d Blink=%4lu ms\n",
                   (modo==MANUAL? "[MANUAL]":"[AUTO]  "),
                   raw, n, duty8, periodMs);
   }

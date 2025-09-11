@@ -20,7 +20,7 @@ bool led2State = false;
 // ---- Botão ----
 bool btnLastRead = HIGH, btnStable = HIGH;
 unsigned long lastDebounce = 0;
-const unsigned long DEBOUNCE_MS = 60;  // controle de vezes que o botão foi pressionado.
+const unsigned long DEBOUNCE_MS = 60;
 
 // ---- Modos ----
 enum Modo { MANUAL = 0, AUTOMATICO = 1 };
@@ -29,21 +29,30 @@ Modo modo = MANUAL;
 // ---------- funções auxiliares ----------
 int analogReadAvg(int pin) {
   long acc = 0;
-  for (int i = 0; i < SAMPLES; i++) { acc += analogRead(pin); delayMicroseconds(200); }
+  for (int i = 0; i < SAMPLES; i++) {
+    acc += analogRead(pin);
+    delayMicroseconds(200);
+  }
   return (int)(acc / SAMPLES);
 }
+
 float norm01(int raw) {  // 0.0... 1.0
   float n = (float)raw / (float)ADC_MAX;
-  if (n < 0) n = 0; if (n > 1) n = 1;
+  if (n < 0) n = 0;
+  if (n > 1) n = 1;
   return n;
 }
+
 void handleButtonMode() {
   bool reading = digitalRead(PIN_BTN);
-  if (reading != btnLastRead) { lastDebounce = millis(); btnLastRead = reading; }
+  if (reading != btnLastRead) {
+    lastDebounce = millis();
+    btnLastRead = reading;
+  }
   if (millis() - lastDebounce > DEBOUNCE_MS) {
     if (reading != btnStable) {
       btnStable = reading;
-      if (btnStable == LOW) { 
+      if (btnStable == LOW) {
         modo = (modo == MANUAL) ? AUTOMATICO : MANUAL;
         Serial.println(modo == MANUAL ? ">> Modo: MANUAL (POT GPIO32)"
                                       : ">> Modo: AUTOMATICO (LDR GPIO34)");
@@ -73,22 +82,20 @@ void loop() {
   float n = norm01(raw);  // converte para valor normalizado 0...1
 
   // ---- LED1 (PWM 0..255) ----
-  // mapeia raw(0..ADC_MAX) -> duty8(0..255) com arredondamento inteiro
-  int duty8 = (int)(( (long)raw * 255 + (ADC_MAX/2) ) / ADC_MAX);
+  int duty8 = (int)(n * 255 + 0.5);  // arredonda corretamente
   duty8 = constrain(duty8, 0, 255);
   analogWrite(PIN_LED1, duty8);
 
-  // ---- LED2: período mapeado diretamente de raw (raw baixo -> lento, raw alto -> rápido) ----
-  // usamos unsigned long para segurança com millis()
-  unsigned long periodMs = (unsigned long) map(raw, 0, ADC_MAX, BLINK_MAX_MS, BLINK_MIN_MS);
-  if (periodMs < BLINK_MIN_MS) periodMs = BLINK_MIN_MS;
-  if (periodMs > BLINK_MAX_MS) periodMs = BLINK_MAX_MS;
+  // ---- LED2: período mapeado diretamente de n (0..1) ----
+  // n=0 -> lento, n=1 -> rápido
+  unsigned long periodMs = BLINK_MAX_MS - (unsigned long)((BLINK_MAX_MS - BLINK_MIN_MS) * n);
+  periodMs = constrain(periodMs, BLINK_MIN_MS, BLINK_MAX_MS);
 
   unsigned long now = millis();
   if (now >= nextToggleMs) {
     led2State = !led2State;
     digitalWrite(PIN_LED2, led2State ? HIGH : LOW);
-    nextToggleMs = now + periodMs / 2; 
+    nextToggleMs = now + periodMs / 2;  // toggle a cada metade do período
   }
 
   // --- Monitor ---
